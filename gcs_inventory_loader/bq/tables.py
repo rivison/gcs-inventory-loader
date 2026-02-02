@@ -18,6 +18,7 @@ import logging
 
 from enum import Enum
 
+from google.api_core.exceptions import Forbidden, NotFound
 from google.cloud import bigquery
 
 from gcs_inventory_loader.bq.client import get_bq_client
@@ -34,6 +35,54 @@ class Table:
     def __init__(self, name: str, schema: str = None):
         self.short_name = name
         self.schema = schema
+        self._verified = False
+
+    def ensure_ready(self):
+        """Perform a one-time setup check before any API operations."""
+        if not self._verified:
+            self._check_permissions_and_state()
+            self._verified = True
+
+    def _check_permissions_and_state(self):
+        bq_client = get_bq_client()
+
+        full_table_id = self.get_fully_qualified_name()
+        dataset_id = full_table_id.rpartition(".")[0]
+
+        try:
+            bq_client.get_dataset(dataset_id)
+            LOG.debug("Dataset '%s' exists and is accessible.", dataset_id)
+        except NotFound:
+            LOG.error("Dataset '%s' not found. Check your configuration.",
+                      dataset_id)
+            raise
+        except Forbidden:
+            LOG.error("Access Denied to dataset '%s'. Ensure the Service "
+                      "Account has 'BigQuery Data Editor' on the dataset and "
+                      "'BigQuery Job User' on the project.", dataset_id)
+            raise
+        except Exception:
+            LOG.error("Unexpected error while looking for dataset '%s'.",
+                      dataset_id)
+            raise
+
+        try:
+            bq_client.get_table(full_table_id)
+            LOG.debug("Table '%s' exists and is accessible.", full_table_id)
+            self.exists = True
+        except NotFound:
+            LOG.debug("Table '%s' not found. Make sure to create it before "
+                      "performing other operations!", full_table_id)
+            self.exists = False
+        except Forbidden:
+            LOG.error("Access Denied to table '%s'. You have dataset access "
+                      "but cannot access this specific table.", full_table_id)
+            raise
+        except Exception:
+            LOG.error("Unexpected error while looking for table '%s'.",
+                      full_table_id)
+            raise
+
 
     def drop(self) -> bigquery.table.RowIterator:
         """DROPs (deletes) the table. This cannot be undone.

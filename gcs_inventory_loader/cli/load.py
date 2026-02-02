@@ -20,7 +20,6 @@ from configparser import ConfigParser
 from time import sleep, time, localtime, strftime
 from typing import List
 
-from google.api_core.exceptions import NotFound
 from google.api_core.page_iterator import Page
 from google.cloud.storage import Bucket, Client
 
@@ -57,17 +56,12 @@ def load_command(buckets: List[str] = None,
     gcs = get_gcs_client()
     table = get_table(TableDefinitions.INVENTORY,
                       config.get("BIGQUERY", "INVENTORY_TABLE"))
-    if replace:
-        LOG.debug("Truncating inventory table before loading, if it exists...")
-        try:
-            table.truncate()
-        # Gracefully handle the case where the table does not exist
-        # BigQuery will raise a NotFound error, which we can safely ignore
-        except NotFound:
-            LOG.debug("Inventory table did not exist; continuing with load.")
-        except Exception as error:
-            LOG.error("Error truncating inventory table: %s", error)
-            raise error
+    table.ensure_ready()
+
+    if replace and table.exists:
+        LOG.debug("Truncating inventory table before loading...")
+        table.truncate()
+
     # Call this once to initialize.
     _ = BigQueryOutput(table)
     # Set the table's 'updated' label to start date (from `start_time`)
