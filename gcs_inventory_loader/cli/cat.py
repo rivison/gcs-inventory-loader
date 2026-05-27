@@ -46,7 +46,7 @@ def cat_command(buckets: List[str] = None, prefix: str = None) -> None:
     # if buckets is given, get each bucket object; otherwise, list all bucket
     # objects
     if buckets:
-        buckets = [gcs.get_bucket(x) for x in buckets]
+        buckets = [x for x in gcs.list_buckets() if x.name in buckets]
     else:
         buckets = [x for x in gcs.list_buckets()]
 
